@@ -23,6 +23,15 @@ extern "C" {
 
 typedef struct claw_core_state *claw_core_handle_t;
 
+typedef enum {
+    APP_CLAW_MIRA_STATE_IDLE = 0,
+    APP_CLAW_MIRA_STATE_LISTENING,
+    APP_CLAW_MIRA_STATE_RECOGNIZING,
+    APP_CLAW_MIRA_STATE_THINKING,
+    APP_CLAW_MIRA_STATE_SPEAKING,
+    APP_CLAW_MIRA_STATE_ERROR,
+} app_claw_mira_state_t;
+
 typedef struct {
     char llm_api_key[APP_CLAW_STR_LEN];
     char llm_backend_type[APP_CLAW_SHORT_STR_LEN];
@@ -58,6 +67,7 @@ esp_err_t app_claw_start(const app_claw_config_t *config);
 claw_core_handle_t app_claw_get_core(void);
 esp_err_t app_claw_ui_start(void);
 esp_err_t app_claw_set_network_status(bool sta_connected, const char *ap_ssid);
+esp_err_t app_claw_set_mira_state(app_claw_mira_state_t state);
 
 #ifdef __cplusplus
 }

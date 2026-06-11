@@ -168,6 +168,8 @@ typedef struct {
     lua_lvgl_event_sub_t *event_queue_head;
     lua_lvgl_event_sub_t *event_queue_tail;
     lua_lvgl_pending_unref_t *pending_unrefs;
+    lv_font_t *font_cn_22;
+    lv_font_t *font_cn_28;
     /* P4: input devices. Only one indev of each kind is supported on a
      * single-script runtime; the underlying esp_lcd_touch_handle_t is owned
      * by board_manager, so we only borrow the pointer here and never free
@@ -228,6 +230,13 @@ int lua_lvgl_align(lua_State *L);
 
 /* lua_lvgl_style.c */
 int lua_lvgl_set_style(lua_State *L);
+
+/* lua_lvgl_font.c */
+esp_err_t lua_lvgl_fonts_init_locked(void);
+void lua_lvgl_fonts_deinit_locked(void);
+const lv_font_t *lua_lvgl_resolve_font_locked(const char *name);
+void lua_lvgl_apply_default_font_locked(lv_obj_t *obj);
+void lua_lvgl_apply_font_option_locked(lua_State *L, int index, lv_obj_t *obj);
 
 /* lua_lvgl_layout.c */
 int lua_lvgl_set_flex(lua_State *L);

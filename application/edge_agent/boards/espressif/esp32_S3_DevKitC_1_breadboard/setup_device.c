@@ -49,7 +49,6 @@ typedef struct {
 #define USB_UVC_DEV_NUM             1
 #define USB_UVC_TASK_PRIORITY       configMAX_PRIORITIES - 2
 #define USB_UVC_TASK_STACK_SIZE     4096
-
 static SemaphoreHandle_t s_usb_lock;
 static TaskHandle_t s_usb_task_handle;
 static int s_usb_ref_count;

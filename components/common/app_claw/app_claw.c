@@ -166,6 +166,35 @@ esp_err_t app_claw_set_network_status(bool sta_connected, const char *ap_ssid)
 #endif
 }
 
+static emote_mira_state_t app_claw_to_emote_mira_state(app_claw_mira_state_t state)
+{
+    switch (state) {
+    case APP_CLAW_MIRA_STATE_LISTENING:
+        return EMOTE_MIRA_STATE_LISTENING;
+    case APP_CLAW_MIRA_STATE_RECOGNIZING:
+        return EMOTE_MIRA_STATE_RECOGNIZING;
+    case APP_CLAW_MIRA_STATE_THINKING:
+        return EMOTE_MIRA_STATE_THINKING;
+    case APP_CLAW_MIRA_STATE_SPEAKING:
+        return EMOTE_MIRA_STATE_SPEAKING;
+    case APP_CLAW_MIRA_STATE_ERROR:
+        return EMOTE_MIRA_STATE_ERROR;
+    case APP_CLAW_MIRA_STATE_IDLE:
+    default:
+        return EMOTE_MIRA_STATE_IDLE;
+    }
+}
+
+esp_err_t app_claw_set_mira_state(app_claw_mira_state_t state)
+{
+#if defined(CONFIG_APP_CLAW_ENABLE_EMOTE)
+    return emote_set_mira_state(app_claw_to_emote_mira_state(state));
+#else
+    (void)state;
+    return ESP_OK;
+#endif
+}
+
 #if CONFIG_APP_CLAW_CAP_MEMORY
 static esp_err_t init_memory(const app_claw_config_t *config,
                              const app_claw_storage_paths_t *paths,

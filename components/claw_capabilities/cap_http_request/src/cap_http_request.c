@@ -15,6 +15,7 @@
 #include "cJSON.h"
 #include "claw_cap.h"
 #include "esp_crt_bundle.h"
+#include "esp_check.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 
@@ -49,11 +50,127 @@ static EXT_RAM_BSS_ATTR cap_http_request_state_t s_http_request = {0};
 
 static bool cap_http_request_extract_url_host(const char *url, char *host, size_t host_size);
 static bool cap_http_request_host_allowed(const char *host);
+static esp_err_t cap_http_request_append_response(cap_http_request_buf_t *buf, const void *data, size_t data_len);
+
+static esp_err_t cap_http_request_write_all(esp_http_client_handle_t client, const char *data, size_t len)
+{
+    size_t total = 0;
+
+    while (total < len) {
+        int written = esp_http_client_write(client, data + total, (int)(len - total));
+
+        if (written <= 0) {
+            return ESP_FAIL;
+        }
+        total += (size_t)written;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t cap_http_request_stream_file(esp_http_client_handle_t client, FILE *file)
+{
+    char chunk[2048];
+
+    while (1) {
+        size_t read_len = fread(chunk, 1, sizeof(chunk), file);
+
+        if (read_len > 0) {
+            ESP_RETURN_ON_ERROR(cap_http_request_write_all(client, chunk, read_len),
+                                TAG, "failed to write request file");
+        }
+        if (read_len < sizeof(chunk)) {
+            if (ferror(file)) {
+                return ESP_FAIL;
+            }
+            break;
+        }
+    }
+    return ESP_OK;
+}
+
+static esp_err_t cap_http_request_read_manual_response(esp_http_client_handle_t client,
+                                                       cap_http_request_buf_t *buf)
+{
+    char chunk[1024];
+
+    while (1) {
+        int read_len = esp_http_client_read(client, chunk, sizeof(chunk));
+
+        if (read_len < 0) {
+            return ESP_FAIL;
+        }
+        if (read_len == 0) {
+            break;
+        }
+        ESP_RETURN_ON_ERROR(cap_http_request_append_response(buf, chunk, (size_t)read_len),
+                            TAG, "failed to append response body");
+    }
+    return ESP_OK;
+}
+
+static esp_err_t cap_http_request_append_response(cap_http_request_buf_t *buf, const void *data, size_t data_len)
+{
+    size_t append_len = data_len;
+
+    if (!buf || !data || data_len == 0) {
+        return ESP_OK;
+    }
+
+    if (buf->file) {
+        size_t write_len = append_len;
+
+        if (buf->max_file_bytes > 0) {
+            if (buf->file_bytes >= buf->max_file_bytes) {
+                buf->truncated = true;
+                return ESP_OK;
+            }
+            if (write_len > buf->max_file_bytes - buf->file_bytes) {
+                write_len = buf->max_file_bytes - buf->file_bytes;
+                buf->truncated = true;
+            }
+        }
+        if (write_len > 0 && fwrite(data, 1, write_len, buf->file) != write_len) {
+            buf->file_write_failed = true;
+            return ESP_FAIL;
+        }
+        buf->file_bytes += write_len;
+        return ESP_OK;
+    }
+
+    if (!buf->data) {
+        return ESP_OK;
+    }
+    if (buf->max_len > 0 && buf->len + append_len > buf->max_len) {
+        if (buf->len >= buf->max_len) {
+            buf->truncated = true;
+            return ESP_OK;
+        }
+        append_len = buf->max_len - buf->len;
+        buf->truncated = true;
+    }
+    if (buf->len + append_len + 1 > buf->cap) {
+        size_t new_cap = buf->cap * 2;
+        char *new_data = NULL;
+
+        if (new_cap < buf->len + append_len + 1) {
+            new_cap = buf->len + append_len + 1;
+        }
+        new_data = realloc(buf->data, new_cap);
+        if (!new_data) {
+            return ESP_ERR_NO_MEM;
+        }
+        buf->data = new_data;
+        buf->cap = new_cap;
+    }
+    memcpy(buf->data + buf->len, data, append_len);
+    buf->len += append_len;
+    buf->data[buf->len] = '\0';
+    return ESP_OK;
+}
 
 static esp_err_t cap_http_request_event_handler(esp_http_client_event_t *event)
 {
     cap_http_request_buf_t *buf = NULL;
-    size_t append_len;
 
     if (!event) {
         return ESP_OK;
@@ -87,61 +204,7 @@ static esp_err_t cap_http_request_event_handler(esp_http_client_event_t *event)
         break;
 
     case HTTP_EVENT_ON_DATA:
-        if (!buf || event->data_len <= 0) {
-            break;
-        }
-        append_len = (size_t)event->data_len;
-
-        if (buf->file) {
-            size_t write_len = append_len;
-
-            if (buf->max_file_bytes > 0) {
-                if (buf->file_bytes >= buf->max_file_bytes) {
-                    buf->truncated = true;
-                    break;
-                }
-                if (write_len > buf->max_file_bytes - buf->file_bytes) {
-                    write_len = buf->max_file_bytes - buf->file_bytes;
-                    buf->truncated = true;
-                }
-            }
-            if (write_len > 0 && fwrite(event->data, 1, write_len, buf->file) != write_len) {
-                buf->file_write_failed = true;
-                return ESP_FAIL;
-            }
-            buf->file_bytes += write_len;
-            break;
-        }
-
-        if (!buf->data) {
-            break;
-        }
-        if (buf->max_len > 0 && buf->len + append_len > buf->max_len) {
-            if (buf->len >= buf->max_len) {
-                buf->truncated = true;
-                break;
-            }
-            append_len = buf->max_len - buf->len;
-            buf->truncated = true;
-        }
-        if (buf->len + append_len + 1 > buf->cap) {
-            size_t new_cap = buf->cap * 2;
-            char *new_data = NULL;
-
-            if (new_cap < buf->len + append_len + 1) {
-                new_cap = buf->len + append_len + 1;
-            }
-            new_data = realloc(buf->data, new_cap);
-            if (!new_data) {
-                return ESP_ERR_NO_MEM;
-            }
-            buf->data = new_data;
-            buf->cap = new_cap;
-        }
-        memcpy(buf->data + buf->len, event->data, append_len);
-        buf->len += append_len;
-        buf->data[buf->len] = '\0';
-        break;
+        return cap_http_request_append_response(buf, event->data, (size_t)event->data_len);
 
     default:
         break;
@@ -353,6 +416,7 @@ static esp_err_t cap_http_request_execute(const char *input_json,
     cJSON *method_item = NULL;
     cJSON *headers_item = NULL;
     cJSON *body_item = NULL;
+    cJSON *body_path_item = NULL;
     cJSON *timeout_item = NULL;
     cJSON *max_body_item = NULL;
     cJSON *save_path_item = NULL;
@@ -367,8 +431,11 @@ static esp_err_t cap_http_request_execute(const char *input_json,
     int max_body_bytes = CAP_HTTP_REQUEST_MAX_BODY_DEFAULT;
     int max_file_bytes = 0;
     const char *save_path = NULL;
+    const char *body_path = NULL;
     char *save_path_copy = NULL;
     char *tmp_save_path = NULL;
+    FILE *body_file = NULL;
+    long body_file_size = 0;
     char host[128] = {0};
 
     (void)ctx;
@@ -393,6 +460,7 @@ static esp_err_t cap_http_request_execute(const char *input_json,
     method_item = cJSON_GetObjectItem(input, "method");
     headers_item = cJSON_GetObjectItem(input, "headers");
     body_item = cJSON_GetObjectItem(input, "body");
+    body_path_item = cJSON_GetObjectItem(input, "body_path");
     timeout_item = cJSON_GetObjectItem(input, "timeout_ms");
     max_body_item = cJSON_GetObjectItem(input, "max_body_bytes");
     save_path_item = cJSON_GetObjectItem(input, "save_path");
@@ -493,6 +561,57 @@ static esp_err_t cap_http_request_execute(const char *input_json,
         snprintf(output, output_size, "Error: body must be a string");
         return ESP_ERR_INVALID_ARG;
     }
+    if (body_path_item) {
+        if (!cJSON_IsString(body_path_item) ||
+                !body_path_item->valuestring ||
+                !body_path_item->valuestring[0]) {
+            cJSON_Delete(input);
+            free(tmp_save_path);
+            free(save_path_copy);
+            snprintf(output, output_size, "Error: body_path must be a non-empty string");
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (body_item && body_item->valuestring && body_item->valuestring[0]) {
+            cJSON_Delete(input);
+            free(tmp_save_path);
+            free(save_path_copy);
+            snprintf(output, output_size, "Error: body and body_path are mutually exclusive");
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (method == HTTP_METHOD_GET || method == HTTP_METHOD_HEAD) {
+            cJSON_Delete(input);
+            free(tmp_save_path);
+            free(save_path_copy);
+            snprintf(output, output_size, "Error: GET/HEAD does not accept body_path");
+            return ESP_ERR_INVALID_ARG;
+        }
+        body_path = body_path_item->valuestring;
+        body_file = fopen(body_path, "rb");
+        if (!body_file) {
+            cJSON_Delete(input);
+            free(tmp_save_path);
+            free(save_path_copy);
+            snprintf(output, output_size, "Error: failed to open body_path");
+            return ESP_FAIL;
+        }
+        if (fseek(body_file, 0, SEEK_END) != 0) {
+            fclose(body_file);
+            cJSON_Delete(input);
+            free(tmp_save_path);
+            free(save_path_copy);
+            snprintf(output, output_size, "Error: failed to stat body_path");
+            return ESP_FAIL;
+        }
+        body_file_size = ftell(body_file);
+        if (body_file_size < 0 || body_file_size > INT32_MAX || fseek(body_file, 0, SEEK_SET) != 0) {
+            fclose(body_file);
+            cJSON_Delete(input);
+            free(tmp_save_path);
+            free(save_path_copy);
+            snprintf(output, output_size, "Error: invalid body_path size");
+            return ESP_FAIL;
+        }
+    }
     if (headers_item && !cJSON_IsObject(headers_item)) {
         cJSON_Delete(input);
         free(tmp_save_path);
@@ -555,6 +674,9 @@ static esp_err_t cap_http_request_execute(const char *input_json,
     client = esp_http_client_init(&config);
     if (!client) {
         cJSON_Delete(input);
+        if (body_file) {
+            fclose(body_file);
+        }
         if (buf.file) {
             fclose(buf.file);
         }
@@ -582,8 +704,26 @@ static esp_err_t cap_http_request_execute(const char *input_json,
         esp_http_client_set_post_field(client, body_item->valuestring, strlen(body_item->valuestring));
     }
 
-    err = esp_http_client_perform(client);
+    if (body_file) {
+        err = esp_http_client_open(client, (int)body_file_size);
+        if (err == ESP_OK) {
+            err = cap_http_request_stream_file(client, body_file);
+        }
+        if (err == ESP_OK && esp_http_client_fetch_headers(client) < 0) {
+            err = ESP_FAIL;
+        }
+        if (err == ESP_OK) {
+            err = cap_http_request_read_manual_response(client, &buf);
+        }
+    } else {
+        err = esp_http_client_perform(client);
+    }
     status = esp_http_client_get_status_code(client);
+    if (body_file) {
+        fclose(body_file);
+        body_file = NULL;
+    }
+    esp_http_client_close(client);
     esp_http_client_cleanup(client);
     cJSON_Delete(input);
     if (buf.file && fclose(buf.file) != 0 && err == ESP_OK) {
@@ -653,6 +793,7 @@ static const claw_cap_descriptor_t s_http_request_descriptors[] = {
         "\"method\":{\"type\":\"string\",\"enum\":[\"GET\",\"POST\",\"PUT\",\"PATCH\",\"DELETE\",\"HEAD\"]},"
         "\"headers\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}},"
         "\"body\":{\"type\":\"string\"},"
+        "\"body_path\":{\"type\":\"string\"},"
         "\"save_path\":{\"type\":\"string\"},"
         "\"timeout_ms\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":120000},"
         "\"max_body_bytes\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":65535},"

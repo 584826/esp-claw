@@ -41,6 +41,9 @@ dependencies:
   http_server:
     path: ../components/http_server
 
+  mira_voice:
+    path: ../components/mira_voice
+
   settings:
     path: ../../../components/common/settings
 

@@ -1,5 +1,31 @@
 [
   {
+    "id": "mira_screen_selftest_startup",
+    "description": "Start Mira screen status display after boot.",
+    "enabled": true,
+    "consume_on_match": false,
+    "match": {
+      "source_cap": "app_claw",
+      "event_type": "startup",
+      "event_key": "boot_completed",
+      "content_type": "trigger"
+    },
+    "actions": [
+      {
+        "type": "run_script",
+        "input": {
+          "path": "/fatfs/scripts/mira_screen_selftest.lua",
+          "async": true,
+          "args": {
+            "channel": "web",
+            "chat_id": "default",
+            "button_pin": 0
+          }
+        }
+      }
+    ]
+  },
+  {
     "id": "startup_run_led_strip_dim_white",
     "description": "Set LED strip to low-brightness white once the device finishes booting.",
     "enabled": false,

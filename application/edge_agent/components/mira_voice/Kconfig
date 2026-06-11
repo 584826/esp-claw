@@ -1,0 +1,47 @@
+menu "Mira Voice"
+
+    config MIRA_VOICE_ENABLE
+        bool "Enable Mira voice assistant"
+        default n
+        help
+            Starts the Mira voice integration inside edge_agent.
+
+    config MIRA_VOLC_APP_ID
+        string "Volcengine OpenSpeech AppID"
+        default "7288755387"
+        depends on MIRA_VOICE_ENABLE
+
+    config MIRA_VOLC_ACCESS_TOKEN
+        string "Volcengine OpenSpeech Access Token"
+        default ""
+        depends on MIRA_VOICE_ENABLE
+        help
+            Keep this empty in source defaults. Put the real token in the
+            generated local sdkconfig or set it with menuconfig.
+
+    config MIRA_VOLC_ASR_RESOURCE_ID
+        string "Volcengine streaming ASR Resource ID"
+        default "volc.seedasr.sauc.duration"
+        depends on MIRA_VOICE_ENABLE
+
+    config MIRA_VOLC_ASR_URL
+        string "Volcengine streaming ASR URL"
+        default "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream"
+        depends on MIRA_VOICE_ENABLE
+
+    config MIRA_VOLC_TTS_RESOURCE_ID
+        string "Volcengine TTS Resource ID"
+        default "seed-tts-2.0"
+        depends on MIRA_VOICE_ENABLE
+
+    config MIRA_VOLC_TTS_URL
+        string "Volcengine TTS URL"
+        default "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
+        depends on MIRA_VOICE_ENABLE
+
+    config MIRA_VOLC_TTS_SPEAKER
+        string "Volcengine TTS speaker"
+        default "zh_female_vv_uranus_bigtts"
+        depends on MIRA_VOICE_ENABLE
+
+endmenu

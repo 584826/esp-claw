@@ -10,6 +10,7 @@ idf_component_register(
         "src/lua_lvgl_layout.c"
         "src/lua_lvgl_methods.c"
         "src/lua_lvgl_object.c"
+        "src/lua_lvgl_font.c"
         "src/lua_lvgl_parse.c"
         "src/lua_lvgl_runtime.c"
         "src/lua_lvgl_style.c"
@@ -23,4 +24,6 @@ idf_component_register(
         esp_lcd_touch
         esp_timer
         lvgl
+    EMBED_FILES
+        "assets/fonts/mira_cn.ttf"
 )

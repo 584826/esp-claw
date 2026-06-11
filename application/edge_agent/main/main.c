@@ -21,6 +21,7 @@
 #include "esp_board_manager_includes.h"
 #include "captive_dns.h"
 #include "cmd_wifi.h"
+#include "mira_voice.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
@@ -351,6 +352,18 @@ void app_main(void)
     ESP_ERROR_CHECK(app_claw_start(s_claw_config));
 #if CONFIG_APP_CLAW_CAP_IM_LOCAL
     ESP_ERROR_CHECK(http_server_webim_bind_im());
+#endif
+
+#if CONFIG_MIRA_VOICE_ENABLE
+    ESP_ERROR_CHECK(mira_voice_start(&(mira_voice_config_t) {
+        .app_id = CONFIG_MIRA_VOLC_APP_ID,
+        .access_token = CONFIG_MIRA_VOLC_ACCESS_TOKEN,
+        .asr_url = CONFIG_MIRA_VOLC_ASR_URL,
+        .asr_resource_id = CONFIG_MIRA_VOLC_ASR_RESOURCE_ID,
+        .tts_url = CONFIG_MIRA_VOLC_TTS_URL,
+        .tts_resource_id = CONFIG_MIRA_VOLC_TTS_RESOURCE_ID,
+        .tts_speaker = CONFIG_MIRA_VOLC_TTS_SPEAKER,
+    }));
 #endif
 
     register_wifi_command();

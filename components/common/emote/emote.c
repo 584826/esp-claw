@@ -26,6 +26,9 @@ static esp_lcd_panel_handle_t s_panel_handle;
 static int s_lcd_width;
 static int s_lcd_height;
 static emote_handle_t s_emote_handle;
+static emote_mira_state_t s_mira_state = EMOTE_MIRA_STATE_IDLE;
+static bool s_sta_connected;
+static char s_ap_ssid[33];
 
 static bool emote_should_swap_color(const dev_display_lcd_config_t *lcd_cfg)
 {
@@ -171,25 +174,73 @@ static esp_err_t emote_apply(const char *idle, const char *msg)
     return ESP_OK;
 }
 
-esp_err_t emote_set_network_status(bool sta_connected, const char *ap_ssid)
+static const char *emote_mira_state_label(emote_mira_state_t state)
+{
+    switch (state) {
+    case EMOTE_MIRA_STATE_LISTENING:
+        return "米拉在听";
+    case EMOTE_MIRA_STATE_RECOGNIZING:
+        return "识别声音中";
+    case EMOTE_MIRA_STATE_THINKING:
+        return "整理回答中";
+    case EMOTE_MIRA_STATE_SPEAKING:
+        return "对话中";
+    case EMOTE_MIRA_STATE_ERROR:
+        return "需要你看一下";
+    case EMOTE_MIRA_STATE_IDLE:
+    default:
+        return "等待米拉呼叫";
+    }
+}
+
+static const char *emote_mira_state_anim(emote_mira_state_t state)
+{
+    switch (state) {
+    case EMOTE_MIRA_STATE_ERROR:
+        return "offline";
+    case EMOTE_MIRA_STATE_LISTENING:
+    case EMOTE_MIRA_STATE_RECOGNIZING:
+    case EMOTE_MIRA_STATE_THINKING:
+    case EMOTE_MIRA_STATE_SPEAKING:
+        return "swim";
+    case EMOTE_MIRA_STATE_IDLE:
+    default:
+        return s_sta_connected ? "swim" : "offline";
+    }
+}
+
+static esp_err_t emote_render_mira_status(void)
 {
     ESP_RETURN_ON_FALSE(s_emote_handle != NULL, ESP_ERR_INVALID_STATE, TAG, "emote handle is NULL");
 
-    const bool ap_present = (ap_ssid != NULL && ap_ssid[0] != '\0');
-    const char *idle = sta_connected ? "swim" : "offline";
-
-    char msg[96];
-    if (sta_connected && ap_present) {
-        snprintf(msg, sizeof(msg), "Online * AP: %s", ap_ssid);
-    } else if (sta_connected) {
-        snprintf(msg, sizeof(msg), "Wi-Fi connected");
-    } else if (ap_present) {
-        snprintf(msg, sizeof(msg), "Setup WiFi: %s", ap_ssid);
-    } else {
-        snprintf(msg, sizeof(msg), "Wi-Fi offline");
+    const char *wifi = "Wi-Fi: 未连接";
+    char wifi_buf[64] = {0};
+    if (s_sta_connected) {
+        wifi = "Wi-Fi: 已连接";
+    } else if (s_ap_ssid[0]) {
+        snprintf(wifi_buf, sizeof(wifi_buf), "Wi-Fi: 配网 %s", s_ap_ssid);
+        wifi = wifi_buf;
     }
 
-    return emote_apply(idle, msg);
+    char msg[128];
+    snprintf(msg, sizeof(msg), "米拉\n%s\n%s", emote_mira_state_label(s_mira_state), wifi);
+    return emote_apply(emote_mira_state_anim(s_mira_state), msg);
+}
+
+esp_err_t emote_set_network_status(bool sta_connected, const char *ap_ssid)
+{
+    s_sta_connected = sta_connected;
+    s_ap_ssid[0] = '\0';
+    if (ap_ssid && ap_ssid[0]) {
+        strlcpy(s_ap_ssid, ap_ssid, sizeof(s_ap_ssid));
+    }
+    return emote_render_mira_status();
+}
+
+esp_err_t emote_set_mira_state(emote_mira_state_t state)
+{
+    s_mira_state = state;
+    return emote_render_mira_status();
 }
 
 static void emote_cleanup(void)
